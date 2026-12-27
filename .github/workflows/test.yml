@@ -1,0 +1,51 @@
+name: test
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Build the tests
+        id: build
+        run: |
+          cargo test --locked --no-run
+      # Each later step runs even if an earlier one failed, so one run shows every failure.
+      # The job still fails if any step fails, and a release needs this whole job to pass.
+      - name: Make the screen large enough for the layout tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          .github\set-screen.ps1
+      # Tests that check a time limit have names starting with timed_. Other tests running at the same
+      # moment can delay them on a busy runner, so they run later, one at a time.
+      - name: Run all other tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo test --locked --no-fail-fast -- --skip timed_
+      - name: Run the tests that measure time
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo test --locked --no-fail-fast -- --test-threads=1 timed_
+      - name: Check THIRD_PARTY_NOTICES.md
+        if: ${{ !cancelled() }}
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          scripts\third-party.ps1 -Check

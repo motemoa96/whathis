@@ -141,7 +141,6 @@ pub struct Fonts {
 pub struct ConnectionCard {
     window: HWND,
     controller: HWND,
-    icon: HICON,
     state_dir: Arc<StateDir>,
     sync: SyncState,
     lang: UiLang,
@@ -157,17 +156,10 @@ pub struct ConnectionCard {
 }
 
 impl ConnectionCard {
-    pub fn new(
-        controller: HWND,
-        icon: HICON,
-        state_dir: Arc<StateDir>,
-        sync: SyncState,
-        lang: UiLang,
-    ) -> Self {
+    pub fn new(controller: HWND, state_dir: Arc<StateDir>, sync: SyncState, lang: UiLang) -> Self {
         Self {
             window: HWND::default(),
             controller,
-            icon,
             state_dir,
             sync,
             lang,
@@ -699,7 +691,7 @@ impl ConnectionCard {
             no: Some(s.btn_keep_editing),
         };
         let window = (*this).window;
-        let _ = open_notice(window, (*this).icon, &notice, move |discard| unsafe {
+        let _ = open_notice(window, &notice, move |discard| unsafe {
             let Some(card) = connection_card(window) else {
                 return;
             };
@@ -742,7 +734,7 @@ impl ConnectionCard {
             no: Some(s.btn_cancel),
         };
         let window = self.window;
-        let _ = open_notice(window, self.icon, &notice, move |agreed| unsafe {
+        let _ = open_notice(window, &notice, move |agreed| unsafe {
             if let (true, Some(card)) = (agreed, connection_card(window)) {
                 let done = ui_strings((*card).lang).removed;
                 // 받고 있던 목록의 결과가 삭제 결과를 덮지 않게 한다.
@@ -765,7 +757,7 @@ impl ConnectionCard {
             no: Some(s.btn_cancel),
         };
         let window = self.window;
-        let _ = open_notice(window, self.icon, &notice, move |agreed| unsafe {
+        let _ = open_notice(window, &notice, move |agreed| unsafe {
             if let (true, Some(card)) = (agreed, connection_card(window)) {
                 Self::change_key(card, ConnectionChange::ResetKeys(n), "");
             }
@@ -1050,7 +1042,7 @@ impl ConnectionCard {
             no: Some(s.btn_decline),
         };
         let window = self.window;
-        let opened = open_notice(window, self.icon, &notice, move |agreed| unsafe {
+        let opened = open_notice(window, &notice, move |agreed| unsafe {
             if let Some(card) = connection_card(window) {
                 Self::consented(card, place, next, agreed);
             }

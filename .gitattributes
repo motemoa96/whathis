@@ -1,3 +1,4 @@
 # 어느 PC에서 받아도 같은 바이트가 되게 한다.
 * text=auto eol=lf
 *.png binary
+*.ico binary

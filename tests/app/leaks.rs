@@ -155,8 +155,7 @@ fn stray(desk: &Desk) -> HWND {
             bottom: 19,
         },
     };
-    let icon = HICON::default();
-    open_analysis_popup(desk.controller, icon, desk.state.clone(), image, sync).unwrap()
+    open_analysis_popup(desk.controller, desk.state.clone(), image, sync).unwrap()
 }
 
 thread_local! {
@@ -673,9 +672,8 @@ fn the_notice_tells_whether_auto_save_is_on() {
                 }
             }
             unsafe { SetTimer(None, 0, 10, Some(read)) };
-            let icon = HICON::default();
             let settings = &mut app.settings;
-            assert!(crate::app::accept_first_notice(icon, settings, &app.state));
+            assert!(crate::app::accept_first_notice(settings, &app.state));
             let mut texts = SEEN.take().to_vec();
             // 설정의 개인정보 안내도 같은 글이다.
             let desk = Desk::from(app);

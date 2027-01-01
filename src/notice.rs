@@ -3,7 +3,7 @@
 
 use crate::win_util::{
     create_ui_font, draw_modern_button, enable_dark_titlebar_and_rounded_corners, normalize_crlf,
-    set_window_text, to_wide, window_dpi, ModernBtnStyle,
+    set_window_icons, set_window_text, to_wide, window_dpi, ModernBtnStyle,
 };
 use crate::wrapped_text::{wrap_edit, wrap_label, wrapped_height};
 use std::cell::RefCell;
@@ -80,7 +80,6 @@ pub fn open_windows() -> Vec<HWND> {
 /// `on_answer`는 어떻게 닫히든 한 번만 불린다. 단추를 누르지 않고 닫으면 `false`다.
 pub fn open_notice(
     owner: HWND,
-    icon: HICON,
     notice: &Notice<'_>,
     on_answer: impl FnOnce(bool) + 'static,
 ) -> windows::core::Result<HWND> {
@@ -92,7 +91,6 @@ pub fn open_notice(
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(notice_proc),
                 hInstance: instance.into(),
-                hIcon: icon,
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                 hbrBackground: CreateSolidBrush(COLOR_BG),
                 lpszClassName: class,
@@ -121,6 +119,7 @@ pub fn open_notice(
             instance,
             None,
         )?;
+        set_window_icons(window);
         let dpi = window_dpi(if owner.is_invalid() { window } else { owner });
         let state = Box::new(State {
             owner,
@@ -281,6 +280,10 @@ unsafe extern "system" fn notice_proc(
         return DefWindowProcW(window, msg, wparam, lparam);
     }
     match msg {
+        WM_DPICHANGED => {
+            set_window_icons(window);
+            DefWindowProcW(window, msg, wparam, lparam)
+        }
         // Enter는 초점이 있는 단추만 누른다. 초점이 없으면 아무 일도 하지 않는다.
         DM_GETDEFID => {
             let id = GetDlgCtrlID(GetFocus()) as u32 & 0xFFFF;

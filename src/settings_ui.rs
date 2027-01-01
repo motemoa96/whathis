@@ -11,8 +11,9 @@ use crate::llm::SyncState;
 use crate::notice::{open_notice, Notice};
 use crate::win_util::{
     create_ui_font, draw_modern_button, draw_modern_checkbox,
-    enable_dark_titlebar_and_rounded_corners, get_window_text, normalize_crlf, set_window_text,
-    show_warning, to_wide, window_dpi, ModernBtnStyle, WM_APP_SAVE_SETTINGS, WM_APP_SYNC_STATE,
+    enable_dark_titlebar_and_rounded_corners, get_window_text, normalize_crlf, set_window_icons,
+    set_window_text, show_warning, to_wide, window_dpi, ModernBtnStyle, WM_APP_SAVE_SETTINGS,
+    WM_APP_SYNC_STATE,
 };
 use crate::wrapped_text::wrap_label;
 use std::path::PathBuf;
@@ -38,10 +39,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, IsWindow, LoadCursorW, MoveWindow,
     RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, BS_OWNERDRAW,
     CBN_SELCHANGE, CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CREATESTRUCTW,
-    CS_HREDRAW, CS_VREDRAW, ES_AUTOVSCROLL, ES_MULTILINE, GWLP_USERDATA, HICON, HMENU, IDC_ARROW,
+    CS_HREDRAW, CS_VREDRAW, ES_AUTOVSCROLL, ES_MULTILINE, GWLP_USERDATA, HMENU, IDC_ARROW,
     WINDOW_STYLE, WM_TIMER,
     SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_HSCROLL, WM_NCCREATE,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_HSCROLL,
+    WM_NCCREATE,
     WM_PAINT, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU,
     WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
@@ -97,7 +99,6 @@ pub struct SaveSettings {
 struct SettingsState {
     controller_hwnd: HWND,
     history_dir: PathBuf,
-    icon: HICON,
     settings: Settings,
     card: ConnectionCard,
     ui_lang: UiLang,
@@ -398,7 +399,7 @@ impl SettingsState {
             yes: s.btn_discard,
             no: Some(s.btn_keep_editing),
         };
-        let _ = open_notice(hwnd, (*this).icon, &notice, move |discard| unsafe {
+        let _ = open_notice(hwnd, &notice, move |discard| unsafe {
             if let (true, Some(this)) = (discard, settings_state(hwnd)) {
                 (*this).card.discard_drafts();
                 next(this, hwnd);
@@ -415,7 +416,7 @@ impl SettingsState {
             yes: s.btn_close,
             no: None,
         };
-        let _ = open_notice(hwnd, self.icon, &notice, |_| {});
+        let _ = open_notice(hwnd, &notice, |_| {});
     }
 }
 
@@ -464,7 +465,6 @@ impl Drop for SettingsState {
 
 pub fn open_settings_window(
     controller_hwnd: HWND,
-    icon: HICON,
     state_dir: Arc<StateDir>,
     sync: SyncState,
 ) -> windows::core::Result<HWND> {
@@ -482,7 +482,6 @@ pub fn open_settings_window(
                 style: CS_HREDRAW | CS_VREDRAW,
                 lpfnWndProc: Some(settings_wnd_proc),
                 hInstance: hinstance.into(),
-                hIcon: icon,
                 hCursor: cursor,
                 hbrBackground: CreateSolidBrush(COLOR_BG),
                 lpszClassName: PCWSTR(class_name.as_ptr()),
@@ -496,8 +495,7 @@ pub fn open_settings_window(
         let state = Box::new(SettingsState {
             controller_hwnd,
             history_dir: state_dir.history_dir(),
-            icon,
-            card: ConnectionCard::new(controller_hwnd, icon, state_dir, sync, ui_lang),
+            card: ConnectionCard::new(controller_hwnd, state_dir, sync, ui_lang),
             unlisted_vk: settings.hotkey.vk,
             hold_ms: settings.right_click_hold_ms,
             chk_ctrl: settings.hotkey.ctrl,
@@ -875,8 +873,13 @@ unsafe extern "system" fn settings_wnd_proc(
 
     match msg {
         WM_CREATE => {
+            set_window_icons(hwnd);
             create_settings_children(hwnd, state);
             LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            set_window_icons(hwnd);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();

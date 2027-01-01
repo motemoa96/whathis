@@ -71,6 +71,7 @@ mod engines;
 mod fake_cli;
 mod first_run;
 mod fitting;
+mod icons;
 mod input;
 mod layout;
 mod leftovers;

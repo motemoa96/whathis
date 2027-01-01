@@ -66,7 +66,7 @@ pub fn first_run(app: &mut App, steps: Vec<Step>) -> bool {
     }
     STEPS.set(steps.into());
     let timer = unsafe { SetTimer(None, 0, 20, Some(act)) };
-    let done = start_first_run(HICON::default(), &mut app.settings, &app.state);
+    let done = start_first_run(&mut app.settings, &app.state);
     let _ = unsafe { KillTimer(None, timer) };
     assert!(STEPS.with_borrow(VecDeque::is_empty), "순서가 다르다");
     assert!(language_window().is_none() && notice::open_windows().is_empty());
@@ -85,7 +85,7 @@ pub fn first_notice(app: &mut App, action: fn(HWND)) -> bool {
     }
     ACTION.set(Some(action));
     unsafe { SetTimer(None, 0, 10, Some(act)) };
-    accept_first_notice(HICON::default(), &mut app.settings, &app.state)
+    accept_first_notice(&mut app.settings, &app.state)
 }
 
 fn post(window: HWND, msg: u32, key: u16) {
@@ -120,8 +120,7 @@ fn only_the_accept_button_accepts_the_first_notice() {
     assert_eq!(saved, app.settings);
     assert!(!app.state.path_of(LOCAL_FILE).exists());
     // 이미 수락했으면 다시 묻지 않는다.
-    let icon = HICON::default();
-    assert!(accept_first_notice(icon, &mut app.settings, &app.state));
+    assert!(accept_first_notice(&mut app.settings, &app.state));
 
     // 저장하지 못하면 알리고 이번에만 쓴다. 다음에는 다시 묻는다.
     let mut app = App::fresh();
@@ -569,8 +568,7 @@ fn a_failed_window_does_not_leak_the_app() {
     // 데스크톱이 없는 스레드에서도 주 창은 만들어진다. 이 시험은 닫을 때 상태까지 지우는지 본다.
     hide();
     let app = App::ready("http://127.0.0.1:9");
-    let icon = HICON::default();
-    let window = create_controller(icon, app.settings.clone(), app.state.clone()).unwrap();
+    let window = create_controller(app.settings.clone(), app.state.clone()).unwrap();
     assert_eq!(Arc::strong_count(&app.state), 2);
     unsafe { DestroyWindow(window) }.unwrap();
     assert_eq!(Arc::strong_count(&app.state), 1);

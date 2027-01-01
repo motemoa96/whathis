@@ -168,8 +168,7 @@ fn take_pictures(percent: u32) {
         unsafe { SetTimer(None, 0, 400, Some(shoot_first_notice)) };
         LANGUAGE_NAME.set(name("0-language"));
         unsafe { SetTimer(None, 0, 300, Some(shoot_language)) };
-        let icon = HICON::default();
-        assert!(start_first_run(icon, &mut app.settings, &app.state));
+        assert!(start_first_run(&mut app.settings, &app.state));
 
         if percent == 100 {
             // 자동 저장을 켜 둔 채 고지가 바뀌어 다시 뜬 안내
@@ -177,7 +176,7 @@ fn take_pictures(percent: u32) {
             app.settings.auto_save_history = true;
             NAME.set(name("1-first-notice-autosave"));
             unsafe { SetTimer(None, 0, 400, Some(shoot_first_notice)) };
-            assert!(accept_first_notice(icon, &mut app.settings, &app.state));
+            assert!(accept_first_notice(&mut app.settings, &app.state));
             app.settings.auto_save_history = false;
             long_answer(&name("4-popup-long-answer"), index);
         }

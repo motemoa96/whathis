@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::ptr;
+use std::sync::Mutex;
 #[cfg(not(test))]
 use windows::core::w;
 use windows::core::PCWSTR;
@@ -9,28 +10,32 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject,
-    DrawTextW, Ellipse, FillRect, GdiFlush, GetDC, ReleaseDC, RoundRect, SelectObject, SetBkMode,
-    SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, FF_SWISS, FW_NORMAL,
-    FW_SEMIBOLD, HFONT, OUT_DEFAULT_PRECIS, PS_SOLID, TRANSPARENT,
+    CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, Ellipse, FillRect,
+    RoundRect, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    DEFAULT_CHARSET, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FF_SWISS,
+    FW_NORMAL, FW_SEMIBOLD, HFONT, OUT_DEFAULT_PRECIS, PS_SOLID, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_SELECTED};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 #[cfg(not(test))]
 use windows::Win32::UI::Shell::ShellExecuteW;
 #[cfg(not(test))]
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_OK, SW_SHOWNORMAL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, GetWindowTextLengthW, GetWindowTextW, SetWindowTextW, HICON, ICONINFO,
-    MB_ICONINFORMATION, MB_ICONWARNING, MESSAGEBOX_STYLE, WM_APP,
+    GetWindowTextLengthW, GetWindowTextW, LoadIconW, LoadImageW, SendMessageW, SetWindowTextW,
+    HICON, ICON_BIG, ICON_SMALL, IDI_APPLICATION, IMAGE_FLAGS, IMAGE_ICON, MB_ICONINFORMATION,
+    MB_ICONWARNING, MESSAGEBOX_STYLE, SM_CXICON, SM_CXSMICON, SYSTEM_METRICS_INDEX, WM_APP,
+    WM_SETICON,
 };
+
+/// 자원에서 앱 아이콘의 번호. build.rs가 정한다.
+const APP_ICON: usize = 1;
 
 pub const WM_APP_TRAY: u32 = WM_APP + 1;
 pub const WM_APP_START_CAPTURE: u32 = WM_APP + 2;
@@ -558,7 +563,6 @@ pub fn trim_working_set() {
 pub fn set_edit_cue_banner(hwnd_edit: HWND, placeholder: &str) {
     // EM_SETCUEBANNER = 0x1501, wParam = TRUE (show even when focused)
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
     let wide = to_wide(placeholder);
     unsafe {
         SendMessageW(
@@ -570,117 +574,39 @@ pub fn set_edit_cue_banner(hwnd_edit: HWND, placeholder: &str) {
     }
 }
 
-/// Generates a crisp 32x32 RGBA icon (rounded blue badge with white capture frame + lens)
-/// so the binary needs no external `.ico` files.
-pub fn create_app_icon() -> Option<HICON> {
-    const SIZE: i32 = 32;
-    let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
-
-    let set_px = |buf: &mut [u8], x: i32, y: i32, r: u8, g: u8, b: u8, a: u8| {
-        if (0..SIZE).contains(&x) && (0..SIZE).contains(&y) {
-            let idx = ((y * SIZE + x) * 4) as usize;
-            buf[idx] = b;
-            buf[idx + 1] = g;
-            buf[idx + 2] = r;
-            buf[idx + 3] = a;
-        }
-    };
-
-    // Rounded square background (#2563EB -> #1D4ED8 subtle vertical gradient)
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let cx = if x < 7 {
-                7 - x
-            } else if x > 24 {
-                x - 24
-            } else {
-                0
-            };
-            let cy = if y < 7 {
-                7 - y
-            } else if y > 24 {
-                y - 24
-            } else {
-                0
-            };
-            let dist_sq = cx * cx + cy * cy;
-            if dist_sq <= 49 {
-                let r = (37 - (y * 10 / SIZE)) as u8;
-                let g = (118 - (y * 28 / SIZE)) as u8;
-                let b = (245 - (y * 25 / SIZE)) as u8;
-                set_px(&mut pixels, x, y, r, g, b, 255);
-            }
-        }
+/// 자원에 든 앱 아이콘을 이 크기로 읽는다. 크기마다 한 번만 읽어 앱이 끝날 때까지 함께 쓰므로 받은 쪽은
+/// 지우지 않는다. Windows 문서는 여러 크기를 읽을 때 `LR_SHARED`를 쓰지 말라고 한다.
+pub fn app_icon(size: i32) -> HICON {
+    static LOADED: Mutex<Vec<(i32, isize)>> = Mutex::new(Vec::new());
+    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, icon)) = loaded.iter().find(|(known, _)| *known == size) {
+        return HICON(*icon as *mut _);
     }
-
-    // White viewfinder corners (capture frame)
-    for i in 0..6 {
-        for t in 0..2 {
-            // Top-left
-            set_px(&mut pixels, 6 + i, 6 + t, 255, 255, 255, 255);
-            set_px(&mut pixels, 6 + t, 6 + i, 255, 255, 255, 255);
-            // Top-right
-            set_px(&mut pixels, 25 - i, 6 + t, 255, 255, 255, 255);
-            set_px(&mut pixels, 25 - t, 6 + i, 255, 255, 255, 255);
-            // Bottom-left
-            set_px(&mut pixels, 6 + i, 25 - t, 255, 255, 255, 255);
-            set_px(&mut pixels, 6 + t, 25 - i, 255, 255, 255, 255);
-            // Bottom-right
-            set_px(&mut pixels, 25 - i, 25 - t, 255, 255, 255, 255);
-            set_px(&mut pixels, 25 - t, 25 - i, 255, 255, 255, 255);
-        }
-    }
-
-    // Center glowing dot / sparkle representing AI analysis
-    for y in 12..=19 {
-        for x in 12..=19 {
-            let dx = (x as f32 - 15.5).abs();
-            let dy = (y as f32 - 15.5).abs();
-            if dx + dy <= 4.2 {
-                set_px(&mut pixels, x, y, 255, 255, 255, 255);
-            }
-        }
-    }
-
     unsafe {
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: SIZE,
-                biHeight: -SIZE,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-
-        let dc = GetDC(None);
-        let mut bits: *mut std::ffi::c_void = ptr::null_mut();
-        let color_bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok();
-        ReleaseDC(None, dc);
-
-        let color_bmp = color_bmp?;
-        if !bits.is_null() {
-            ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+        let module = GetModuleHandleW(None).unwrap_or_default();
+        let name = PCWSTR(APP_ICON as *const u16);
+        match LoadImageW(module, name, IMAGE_ICON, size, size, IMAGE_FLAGS(0)) {
+            Ok(icon) => {
+                loaded.push((size, icon.0 as isize));
+                HICON(icon.0)
+            }
+            Err(_) => LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
         }
-        let _ = GdiFlush();
+    }
+}
 
-        // Zero-initialized 1bpp AND mask so alpha from the 32bpp DIB controls transparency cleanly.
-        let mask_bits = vec![0u8; ((SIZE * SIZE) / 8) as usize];
-        let mask_bmp = CreateBitmap(SIZE, SIZE, 1, 1, Some(mask_bits.as_ptr() as *const _));
-        let info = ICONINFO {
-            fIcon: true.into(),
-            xHotspot: 0,
-            yHotspot: 0,
-            hbmMask: mask_bmp,
-            hbmColor: color_bmp,
-        };
-        let icon = CreateIconIndirect(&info).ok().filter(|h| !h.is_invalid());
-        let _ = DeleteObject(color_bmp);
-        let _ = DeleteObject(mask_bmp);
-        icon
+/// 트레이와 제목 표시줄은 `SM_CXSMICON`, 작업 표시줄과 Alt+Tab은 `SM_CXICON`이다.
+pub fn app_icon_for(metric: SYSTEM_METRICS_INDEX, dpi: u32) -> HICON {
+    app_icon(unsafe { GetSystemMetricsForDpi(metric, dpi) })
+}
+
+/// 창의 아이콘을 창이 놓인 화면의 배율에 맞춘다. 창을 만들었을 때와 배율이 바뀌었을 때 부른다.
+pub fn set_window_icons(hwnd: HWND) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    let dpi = window_dpi(hwnd);
+    for (kind, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+        let icon = LPARAM(app_icon_for(metric, dpi).0 as isize);
+        unsafe { SendMessageW(hwnd, WM_SETICON, WPARAM(kind as usize), icon) };
     }
 }
 
@@ -693,18 +619,10 @@ pub fn write_wide_fixed<const N: usize>(dst: &mut [u16; N], text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use windows::Win32::UI::Shell::NOTIFYICONDATAW;
 
     #[test]
-    fn creates_valid_app_icon_and_nid_size() {
+    fn nid_size() {
         assert_eq!(std::mem::size_of::<NOTIFYICONDATAW>(), 976);
-        let icon = create_app_icon();
-        assert!(icon.is_some(), "create_app_icon returned None");
-        let hicon = icon.unwrap();
-        assert!(!hicon.is_invalid(), "HICON is invalid");
-        unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyIcon(hicon);
-        }
     }
 }

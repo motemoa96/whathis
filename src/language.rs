@@ -4,8 +4,8 @@
 use crate::i18n::UiLang;
 use crate::notice::{place, scale, COLOR_BG};
 use crate::win_util::{
-    create_ui_font, draw_modern_button, enable_dark_titlebar_and_rounded_corners, to_wide,
-    window_dpi, ModernBtnStyle,
+    create_ui_font, draw_modern_button, enable_dark_titlebar_and_rounded_corners, set_window_icons,
+    to_wide, window_dpi, ModernBtnStyle,
 };
 use std::cell::Cell;
 use windows::core::{w, PCWSTR};
@@ -47,14 +47,13 @@ impl Drop for State {
 }
 
 /// 언어를 고를 때까지 기다린다. `suggested`를 미리 골라 둔다. 고르지 않고 닫으면 `None`이다.
-pub fn choose(icon: HICON, suggested: UiLang) -> windows::core::Result<Option<UiLang>> {
+pub fn choose(suggested: UiLang) -> windows::core::Result<Option<UiLang>> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         // 이미 등록했으면 실패하고, 창은 그대로 만들 수 있다.
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(language_proc),
             hInstance: instance.into(),
-            hIcon: icon,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             lpszClassName: CLASS,
             ..Default::default()
@@ -73,6 +72,7 @@ pub fn choose(icon: HICON, suggested: UiLang) -> windows::core::Result<Option<Ui
             instance,
             None,
         )?;
+        set_window_icons(window);
         let dpi = window_dpi(window);
         let state = State {
             marked: Cell::new(suggested.index()),
@@ -171,6 +171,10 @@ unsafe extern "system" fn language_proc(
     }
     let state = &*state;
     match msg {
+        WM_DPICHANGED => {
+            set_window_icons(window);
+            DefWindowProcW(window, msg, wparam, lparam)
+        }
         WM_SETFOCUS => {
             focus_marked(window, state);
             LRESULT(0)

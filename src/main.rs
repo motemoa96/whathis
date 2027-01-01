@@ -27,7 +27,7 @@ use crate::app::{
 use crate::foundation::config::{load_settings, Loaded, Settings};
 use crate::foundation::state::{local_app_data, StateDir, StateError};
 use crate::i18n::{ui_strings, UiLang};
-use crate::win_util::{create_app_icon, show_info, show_warning, trim_working_set};
+use crate::win_util::{show_info, show_warning, trim_working_set};
 use std::sync::Arc;
 use std::time::Duration;
 use windows::core::w;
@@ -40,7 +40,6 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows::Win32::UI::WindowsAndMessaging::{LoadIconW, IDI_APPLICATION};
 
 fn main() {
     unsafe {
@@ -92,14 +91,11 @@ unsafe fn run() {
     first_run_language(&mut loaded);
     let mut settings = loaded.settings;
 
-    let icon = create_app_icon()
-        .or_else(|| LoadIconW(None, IDI_APPLICATION).ok())
-        .unwrap_or_default();
-    if !start_first_run(icon, &mut settings, &state_dir) {
+    if !start_first_run(&mut settings, &state_dir) {
         return;
     }
     let lang = UiLang::from_setting(&settings.target_language);
-    let Ok(controller) = create_controller(icon, settings, state_dir.clone()) else {
+    let Ok(controller) = create_controller(settings, state_dir.clone()) else {
         let s = ui_strings(lang);
         return show_warning(HWND::default(), s.err_start, s.err_window);
     };

@@ -45,7 +45,6 @@ pub struct AppState {
     settings: Settings,
     /// 최초 안내를 수락한 뒤에만 있다. 그 전에는 연결 파일을 만들지도 읽지도 않는다.
     connections: Option<Connections>,
-    icon: HICON,
     taskbar_created_msg: u32,
     tray: Option<TrayIcon>,
     hooks: Option<InputHooks>,
@@ -107,23 +106,23 @@ pub fn first_run_language(loaded: &mut Loaded) {
 
 /// 첫 실행의 순서. 언어를 고르고 그 언어로 안내를 보인다. 둘 다 마쳤을 때만 저장하고 `true`다.
 /// 안내에서 그만두면 고른 언어도 남지 않아 다음에 다시 묻는다.
-pub fn start_first_run(icon: HICON, settings: &mut Settings, state_dir: &StateDir) -> bool {
+pub fn start_first_run(settings: &mut Settings, state_dir: &StateDir) -> bool {
     // 예전 안내를 마친 사용자에게는 바뀐 안내만 보인다.
     if settings.notice_version.is_none() {
         let suggested = UiLang::from_setting(&settings.target_language);
-        match language::choose(icon, suggested) {
+        match language::choose(suggested) {
             Ok(Some(lang)) => settings.target_language = LANGUAGE_OPTIONS[lang.index()].0.into(),
             Ok(None) => return false,
             // 고르는 창을 만들지 못해도 미리 고른 언어로 이어 간다. 설정에서 바꿀 수 있다.
             Err(_) => {}
         }
     }
-    accept_first_notice(icon, settings, state_dir)
+    accept_first_notice(settings, state_dir)
 }
 
 /// 최초 안내를 보이고 답을 기다린다. 이미 지금 안내를 수락했으면 바로 `true`다.
 /// 트레이, 단축키, 후크, 연결 파일보다 먼저 불러야 한다.
-pub fn accept_first_notice(icon: HICON, settings: &mut Settings, state_dir: &StateDir) -> bool {
+pub fn accept_first_notice(settings: &mut Settings, state_dir: &StateDir) -> bool {
     if settings.notice().is_some() {
         return true;
     }
@@ -139,7 +138,7 @@ pub fn accept_first_notice(icon: HICON, settings: &mut Settings, state_dir: &Sta
     };
     let answer = Rc::new(Cell::new(None));
     let slot = answer.clone();
-    let opened = open_notice(HWND::default(), icon, &notice, move |accepted| {
+    let opened = open_notice(HWND::default(), &notice, move |accepted| {
         slot.set(Some(accepted))
     });
     if opened.is_err() {
@@ -178,7 +177,6 @@ pub unsafe fn pump_one() -> bool {
 
 /// 보이지 않는 주 창을 만든다. 안내를 수락했으면 여기서 처음으로 연결 파일을 읽는다.
 pub fn create_controller(
-    icon: HICON,
     mut settings: Settings,
     state_dir: Arc<StateDir>,
 ) -> windows::core::Result<HWND> {
@@ -191,7 +189,6 @@ pub fn create_controller(
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(controller_proc),
             hInstance: instance.into(),
-            hIcon: icon,
             lpszClassName: class,
             ..Default::default()
         });
@@ -200,7 +197,6 @@ pub fn create_controller(
             state_dir,
             settings,
             connections,
-            icon,
             taskbar_created_msg: RegisterWindowMessageW(w!("TaskbarCreated")),
             tray: None,
             hooks: None,
@@ -230,6 +226,7 @@ pub fn create_controller(
             instance,
             Some(state as *const _),
         )
+        .inspect(|&window| set_window_icons(window))
         .inspect_err(|_| drop(Box::from_raw(state)))
     }
 }
@@ -258,7 +255,7 @@ pub unsafe fn connect_inputs(hwnd: HWND) -> bool {
     if taskbar_created != 0 {
         let _ = ChangeWindowMessageFilterEx(hwnd, taskbar_created, MSGFLT_ALLOW, None);
     }
-    match TrayIcon::add(hwnd, (*state).icon, &(*state).tooltip_text()) {
+    match TrayIcon::add(hwnd, &(*state).tooltip_text()) {
         Ok(tray) => (*state).tray = Some(tray),
         Err(code) => {
             let s = ui_strings((*state).ui_lang());
@@ -794,7 +791,7 @@ impl AppState {
     unsafe fn open_popup(&mut self, hwnd: HWND, image: CroppedImage) -> Option<&'static str> {
         Self::close_if_alive(&mut self.popup_hwnd);
         let (folder, sync) = (self.state_dir.clone(), self.sync_state());
-        match open_analysis_popup(hwnd, self.icon, folder, image, sync) {
+        match open_analysis_popup(hwnd, folder, image, sync) {
             Ok(popup) => self.popup_hwnd = Some(popup),
             Err(_) => return Some(ui_strings(self.ui_lang()).err_window),
         }
@@ -807,7 +804,7 @@ impl AppState {
             return None;
         }
         let sync = self.sync_state();
-        match open_settings_window(hwnd, self.icon, self.state_dir.clone(), sync) {
+        match open_settings_window(hwnd, self.state_dir.clone(), sync) {
             Ok(window) => self.settings_hwnd = Some(window),
             Err(_) => return Some(ui_strings(self.ui_lang()).err_window),
         }
@@ -888,8 +885,9 @@ unsafe extern "system" fn controller_proc(
     }
     let state = &mut *state_ptr;
     if state.taskbar_created_msg != 0 && msg == state.taskbar_created_msg {
-        if let Some(tray) = &state.tray {
-            tray.re_add(&state.tooltip_text());
+        let tooltip = state.tooltip_text();
+        if let Some(tray) = &mut state.tray {
+            tray.re_add(&tooltip);
         }
         return LRESULT(0);
     }
@@ -1017,9 +1015,6 @@ unsafe extern "system" fn controller_proc(
             }
             if let Some(tray) = &state.tray {
                 tray.remove();
-            }
-            if !state.icon.is_invalid() {
-                let _ = DestroyIcon(state.icon);
             }
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             drop(Box::from_raw(state_ptr));

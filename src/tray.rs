@@ -1,9 +1,11 @@
 use crate::i18n::{ui_strings, UiLang};
 use crate::llm::SyncState;
-use crate::win_util::{to_menu_wide, write_wide_fixed, WM_APP_TRAY};
+use crate::win_util::{app_icon_for, to_menu_wide, write_wide_fixed, WM_APP_TRAY};
 use std::time::Duration;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{GetLastError, HWND, POINT};
+use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
@@ -11,7 +13,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, LoadIconW, SetForegroundWindow,
     SetMenuDefaultItem, TrackPopupMenu, HICON, HMENU, IDI_APPLICATION, MENU_ITEM_FLAGS,
-    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
+    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
 };
 
 pub const TRAY_UID: u32 = 1001;
@@ -32,8 +34,8 @@ pub struct TrayIcon {
 
 impl TrayIcon {
     /// 실패하면 Win32 오류 번호를 돌려준다.
-    pub fn add(hwnd: HWND, icon: HICON, tooltip: &str) -> Result<Self, u32> {
-        let mut active_icon = icon;
+    pub fn add(hwnd: HWND, tooltip: &str) -> Result<Self, u32> {
+        let mut active_icon = current_icon();
         let mut last_err = 0u32;
 
         unsafe {
@@ -69,10 +71,15 @@ impl TrayIcon {
         Err(last_err)
     }
 
-    pub fn re_add(&self, tooltip: &str) {
-        let mut nid = build_nid(self.hwnd, self.icon, tooltip);
+    /// 탐색기가 다시 시작됐거나 주 화면의 배율이 바뀌었다. 배율에 맞는 아이콘으로 다시 등록하고, 등록이
+    /// 남아 있으면 그림만 바꾼다.
+    pub fn re_add(&mut self, tooltip: &str) {
+        self.icon = current_icon();
+        let nid = build_nid(self.hwnd, self.icon, tooltip);
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_ADD, &mut nid);
+            if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
+                let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+            }
         }
     }
 
@@ -94,6 +101,16 @@ impl TrayIcon {
             let _ = Shell_NotifyIconW(NIM_DELETE, &mut nid);
         }
     }
+}
+
+/// 트레이가 있는 주 화면의 배율에 맞는 아이콘
+fn current_icon() -> HICON {
+    let (mut dpi, mut same) = (96, 96);
+    unsafe {
+        let screen = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let _ = GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+    }
+    app_icon_for(SM_CXSMICON, dpi)
 }
 
 fn build_nid(hwnd: HWND, icon: HICON, tooltip: &str) -> NOTIFYICONDATAW {

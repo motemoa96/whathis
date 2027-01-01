@@ -38,7 +38,7 @@ impl Desk {
         hide();
         let state = Arc::new(StateDir::open(&folder.0).unwrap());
         let settings = load_settings(&state).unwrap().settings;
-        let controller = create_controller(HICON::default(), settings, state.clone()).unwrap();
+        let controller = create_controller(settings, state.clone()).unwrap();
         fill_screen(0, 0, 400, 300, |_, _| BLUE);
         Self {
             state,

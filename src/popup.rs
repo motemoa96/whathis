@@ -12,8 +12,8 @@ use crate::notice::{open_notice, Notice};
 use crate::win_util::{
     copy_text_to_clipboard, create_ui_font, draw_labeled_button, draw_modern_button,
     enable_dark_titlebar_and_rounded_corners, force_foreground_window, get_window_text,
-    normalize_crlf, set_dwm_border_color, set_edit_cue_banner, set_window_text, to_menu_wide,
-    to_wide,
+    normalize_crlf, set_dwm_border_color, set_edit_cue_banner, set_window_icons,
+    set_window_text, to_menu_wide, to_wide,
     trim_working_set, window_dpi, ModernBtnStyle, ENGINE_PILL_PADDING, WM_APP_ANALYSIS,
     WM_APP_LANGUAGE_CHANGED,
     WM_APP_OPEN_SETTINGS, WM_APP_PROVIDER_CHANGED, WM_APP_RECAPTURE, WM_APP_SETTLED,
@@ -56,11 +56,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ShowWindow, TrackPopupMenu, BM_CLICK, BN_CLICKED, BS_OWNERDRAW, CREATESTRUCTW, CS_DROPSHADOW,
     CS_HREDRAW, CS_VREDRAW,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GWL_STYLE,
-    GWLP_WNDPROC, HICON, HMENU, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT,
+    GWLP_WNDPROC, HMENU, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT,
     HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IDC_ARROW, MF_CHECKED, MF_STRING,
     MF_UNCHECKED, QS_KEY, QS_MOUSEBUTTON, QS_POSTMESSAGE, SB_VERT, SW_HIDE, SW_SHOW, SW_SHOWNA,
     TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
-    WM_CHAR, WM_COMMAND, WM_CREATE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM,
+    WM_CHAR, WM_COMMAND, WM_CREATE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DPICHANGED, WM_DRAWITEM,
     WM_GETFONT, WM_GETMINMAXINFO, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN,
     WM_EXITSIZEMOVE, WM_LBUTTONUP, WM_SYSKEYDOWN,
     WM_NCCREATE, WM_NCHITTEST, WM_PAINT,
@@ -203,7 +204,6 @@ struct PopupState {
     history_dir: PathBuf,
     image: Arc<CroppedImage>,
     encoded_image: Arc<OnceLock<Result<EncodedImage, String>>>,
-    icon: HICON,
     sync: SyncState,
     conversation: Conversation,
     /// 마지막으로 보낸 질문. 연결이 바뀌어 취소되면 입력칸에 돌려놓는다.
@@ -679,7 +679,7 @@ impl PopupState {
             yes,
             no: Some(s.btn_decline),
         };
-        let opened = open_notice(hwnd, self.icon, &notice, move |agreed| unsafe {
+        let opened = open_notice(hwnd, &notice, move |agreed| unsafe {
             // 팝업이 닫히면서 함께 닫혔으면 할 일이 없다.
             if let Some(state) = popup_state(hwnd) {
                 PopupState::consented(state, hwnd, place, agreed, send);
@@ -1286,7 +1286,6 @@ fn append_edit_text(hwnd_edit: HWND, text: &str) {
 
 pub fn open_analysis_popup(
     controller_hwnd: HWND,
-    icon: HICON,
     state_dir: Arc<StateDir>,
     image: CroppedImage,
     sync: SyncState,
@@ -1302,7 +1301,6 @@ pub fn open_analysis_popup(
                 style: CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW,
                 lpfnWndProc: Some(popup_wnd_proc),
                 hInstance: hinstance.into(),
-                hIcon: icon,
                 hCursor: cursor,
                 hbrBackground: CreateSolidBrush(COLOR_CARD_BG),
                 lpszClassName: PCWSTR(class_name.as_ptr()),
@@ -1332,7 +1330,6 @@ pub fn open_analysis_popup(
             state_dir,
             image,
             encoded_image,
-            icon,
             sync,
             conversation: Conversation::default(),
             asked: String::new(),
@@ -1853,8 +1850,13 @@ unsafe extern "system" fn popup_wnd_proc(
 
     match msg {
         WM_CREATE => {
+            set_window_icons(hwnd);
             create_popup_children(hwnd, state);
             LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            set_window_icons(hwnd);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_SIZE => {
             state.layout_controls(hwnd);

@@ -233,8 +233,7 @@ pub fn popup(controller: HWND, app: &App) -> HWND {
         },
     };
     let state = app.state.clone();
-    let icon = HICON::default();
-    open_analysis_popup(controller, icon, state, image, app.sync_state()).unwrap()
+    open_analysis_popup(controller, state, image, app.sync_state()).unwrap()
 }
 
 /// 저장된 파일 이름의 확장자
@@ -430,8 +429,7 @@ fn timed_the_settings_window_keeps_drafts_and_everything_it_does_not_show() {
     let before = app.settings.clone();
     let with = |settings: &Settings| SyncState::read(settings, app.connections.as_ref(), &app.state);
     let open = |settings: &Settings| {
-        let icon = HICON::default();
-        open_settings_window(controller, icon, app.state.clone(), with(settings)).unwrap()
+        open_settings_window(controller, app.state.clone(), with(settings)).unwrap()
     };
     let saved = || RECEIVED.with_borrow_mut(|r| r.saved.pop());
 

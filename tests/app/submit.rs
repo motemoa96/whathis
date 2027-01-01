@@ -212,9 +212,8 @@ fn values_left_alone_in_the_settings_window_are_saved_as_they_were() {
     let app = App::fresh();
     let mut settings = Settings::default();
     let open = |settings: &Settings| {
-        let icon = HICON::default();
         let sync = SyncState::read(settings, None, &app.state);
-        open_settings_window(controller, icon, app.state.clone(), sync).unwrap()
+        open_settings_window(controller, app.state.clone(), sync).unwrap()
     };
     // Alt+Shift+F13, 수정 글쇠가 없는 F13, 목록에 없는 다른 키
     for (alt, shift, vk) in [

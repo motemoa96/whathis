@@ -470,7 +470,7 @@ fn a_server_is_confirmed_once_until_something_important_changes() {
 
 fn desk_again(desk: Desk) -> Desk {
     let Desk { folder, state, .. } = desk;
-    drop(state);
+    release(state);
     Desk::open(folder)
 }
 

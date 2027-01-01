@@ -49,9 +49,8 @@ impl Desk {
 
     pub fn from(app: App) -> Self {
         app.settings.save(&app.state).unwrap();
-        // 상태 폴더는 한 번에 하나만 열 수 있다.
         let App { folder, state, .. } = app;
-        drop(state);
+        release(state);
         Self::open(folder)
     }
 
@@ -71,7 +70,7 @@ impl Desk {
     pub fn restart(self) -> Self {
         self.quit();
         let Self { folder, state, .. } = self;
-        drop(state);
+        release(state);
         Self::open(folder)
     }
 
@@ -137,6 +136,22 @@ impl Desk {
             .map(|notice| Connections::start(&self.state, &notice, NAME).0);
         let menu = build_tray_menu(&SyncState::read(&settings, all.as_ref(), &self.state));
         menu_lines(menu.unwrap())
+    }
+}
+
+/// 다시 열 수 있게 상태 폴더를 놓는다. 폴더는 한 번에 하나만 열 수 있는데, 창을 닫은 뒤에도 끝나 가는 작업
+/// 스레드가 잠시 쥐고 있다. 실제 앱에서는 프로세스가 끝나며 놓는다.
+#[track_caller]
+pub fn release(state: Arc<StateDir>) {
+    let limit = Instant::now() + Duration::from_secs(20);
+    // 마지막 하나는 여기서 놓아야 돌아갈 때 잠금이 풀려 있다.
+    while Arc::strong_count(&state) > 1 {
+        let others = Arc::strong_count(&state) - 1;
+        assert!(
+            Instant::now() < limit,
+            "앱을 닫고 20초가 지나도 상태 폴더를 놓지 않은 곳이 {others}개 있다"
+        );
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 

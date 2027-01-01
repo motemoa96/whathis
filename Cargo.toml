@@ -1,6 +1,6 @@
 [package]
 name = "whathis"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Lightweight Windows system tray utility for screen region translation and AI visual Q&A through an OpenAI-compatible server or a program you choose."
 license = "MIT"

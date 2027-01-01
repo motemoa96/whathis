@@ -10,7 +10,7 @@
 2. PowerShell에서 해시를 구해 `.sha256` 파일에 적힌 값과 같은지 봅니다.
 
    ```powershell
-   Get-FileHash .\whathis-0.1.0-windows-x64.zip
+   Get-FileHash .\whathis-0.1.1-windows-x64.zip
    ```
 
 3. 압축을 풀고 `whathis.exe`를 실행합니다. 설치 과정은 없고, 트레이에 아이콘이 생깁니다.

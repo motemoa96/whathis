@@ -79,6 +79,9 @@ Where a choice of licences is offered, whathis uses the MIT licence.
 `src/sample.png`은 [시험하기]에서 보내는 그림입니다. 이 프로젝트에서 직접 만든 합성 그림이며 다른 사람의 그림이나
 글꼴 파일은 들어 있지 않습니다. whathis와 같은 라이선스를 따릅니다.
 
+`assets/whathis.ico`와 `assets/icon.svg`는 앱 아이콘입니다. 이 프로젝트에서 도형으로 그렸으며 다른 사람의 그림이나
+글꼴 파일은 들어 있지 않습니다. whathis와 같은 라이선스를 따릅니다.
+
 ## 빌드할 때만 쓰는 것 (build only, not in whathis.exe)
 
 코드를 만들어 주는 도구입니다. 도구 자체는 whathis.exe에 들어가지 않습니다.
